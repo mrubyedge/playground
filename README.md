@@ -19,7 +19,7 @@ An interactive mruby playground that runs entirely in your browser using WebAsse
 ### 1. Add Emscripten Target
 
 ```bash
-rustup target add wasm32-unknown-emscripten
+rustup toolchain install nightly-2026-06-01 --profile minimal --target wasm32-unknown-emscripten
 ```
 
 ### 2. Install Emscripten SDK
@@ -39,10 +39,14 @@ source ./emsdk_env.sh
 
 ## Build Instructions
 
-Build options are configured in `.cargo/config.toml`, so you can build with the following command:
+The browser runs mruby/edge with `bigint` and `ruby-compat` enabled. It uses
+`mruby-compiler2-sys` to compile Ruby to RITE 0400 bytecode. Use the nightly
+above for the Emscripten flags in `.cargo/config.toml` and point bindgen at
+the Emscripten sysroot.
 
 ```bash
-cargo build --target wasm32-unknown-emscripten --release
+export BINDGEN_EXTRA_CLANG_ARGS_wasm32_unknown_emscripten="--sysroot=$(em-config CACHE)/sysroot"
+cargo +nightly-2026-06-01 build --locked -p playground --target wasm32-unknown-emscripten --release
 ```
 
 This will generate the following files in the `docs/` directory:
@@ -64,8 +68,14 @@ npx serve docs
 
 ### Open in Browser
 
-Access http://localhost:8000 to use the playground.
-Architecture
+Open http://localhost:8000 and run this example to check both features.
+
+```ruby
+[2 ** 100, "aabb".gsub("a", "x")]
+# => [1267650600228229401496703205376, "xxbb"]
+```
+
+## Architecture
 
 `src/main.rs` exports functions that can be called from JavaScript:
 

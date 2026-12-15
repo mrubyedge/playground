@@ -2,40 +2,10 @@
 use std::ffi::CStr;
 use std::os::raw::c_char;
 
-use std::ptr::null_mut;
+use mruby_compiler2_sys::MRubyCompiler2Context;
 #[cfg(target_arch = "wasm32")]
 use std::rc::Rc;
 
-mod bindings {
-    #![allow(nonstandard_style)]
-    #![allow(unused)]
-    #![allow(unnecessary_transmutes)]
-    include!(concat!(env!("OUT_DIR"), "/bindings.rs"));
-
-    #[cfg(target_arch = "wasm32")]
-    unsafe extern "C" {
-        pub fn mrc_ccontext_new(mrb: *mut ::std::os::raw::c_void) -> *mut mrc_ccontext;
-        pub fn mrc_ccontext_free(c: *mut mrc_ccontext);
-        pub fn mrc_load_string_cxt(
-            c: *mut mrc_ccontext,
-            source: *mut *const u8,
-            length: usize,
-        ) -> *mut mrc_irep;
-        pub fn mrc_dump_irep(
-            c: *mut mrc_ccontext,
-            irep: *const mrc_irep,
-            flags: u8,
-            bin: *mut *mut u8,
-            bin_size: *mut usize,
-        ) -> ::std::os::raw::c_int;
-        pub fn mrc_irep_free(c: *mut mrc_ccontext, irep: *mut mrc_irep);
-    }
-}
-
-use bindings::{
-    MRC_DUMP_OK, mrc_ccontext, mrc_ccontext_free, mrc_ccontext_new, mrc_dump_irep, mrc_irep,
-    mrc_irep_free, mrc_load_string_cxt,
-};
 #[cfg(target_arch = "wasm32")]
 use mrubyedge::RObject;
 #[cfg(target_arch = "wasm32")]
@@ -65,7 +35,7 @@ fn system_message(msg: impl Into<String>) {
 
 #[cfg(target_arch = "wasm32")]
 fn mrb_playground_time_source(
-    vm: &mut VM,
+    _vm: &mut VM,
     _args: &[Rc<RObject>],
 ) -> Result<Rc<RObject>, mrubyedge::Error> {
     unsafe {
@@ -78,94 +48,6 @@ fn mrb_playground_time_source(
             RObject::integer(offset as i64).to_refcount_assigned(),
         ];
         Ok(RObject::array(arr).to_refcount_assigned())
-    }
-}
-
-#[derive(Debug)]
-pub struct MRubyCompiler2Error {
-    details: String,
-}
-
-impl MRubyCompiler2Error {
-    fn new(msg: &str) -> MRubyCompiler2Error {
-        MRubyCompiler2Error {
-            details: msg.to_string(),
-        }
-    }
-
-    #[allow(unused)]
-    fn from_error<E: std::error::Error>(msg: &str, err: E) -> MRubyCompiler2Error {
-        MRubyCompiler2Error {
-            details: format!("{}: {}", msg, err),
-        }
-    }
-}
-
-impl std::fmt::Display for MRubyCompiler2Error {
-    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        write!(f, "{}", self.details)
-    }
-}
-
-impl std::error::Error for MRubyCompiler2Error {}
-
-pub struct MRubyCompiler2Context {
-    c: *mut mrc_ccontext,
-}
-
-impl MRubyCompiler2Context {
-    #[allow(clippy::new_without_default)]
-    /// Creates a new MRubyCompiler2Context
-    pub fn new() -> Self {
-        unsafe {
-            let ccontext = mrc_ccontext_new(null_mut());
-            MRubyCompiler2Context { c: ccontext }
-        }
-    }
-
-    /// Compiles the given mruby code into mruby bytecode binary
-    /// Returns the bytecode as a `Vec<u8>`
-    pub fn compile(&mut self, code: &str) -> Result<Vec<u8>, MRubyCompiler2Error> {
-        unsafe {
-            let c_code = std::ffi::CString::new(code)
-                .map_err(|_| MRubyCompiler2Error::new("Code includes null bytes"))?;
-            let mut ptr = c_code.as_ptr() as *const u8;
-            let irep =
-                mrc_load_string_cxt(self.c, &mut ptr as *mut *const u8, c_code.as_bytes().len());
-
-            if irep.is_null() {
-                return Err(MRubyCompiler2Error::new("Failed to compile code"));
-            }
-
-            // Set dummy capacity, deduced from code length
-            // And leak for safety rather than memory efficiency
-            let bin: &'static mut [u8] = Vec::with_capacity(code.len() * 2).leak();
-            let bin_ptr = bin.as_mut_ptr();
-            let mut bin_size: usize = 0;
-
-            let result = mrc_dump_irep(
-                self.c,
-                irep as *mut mrc_irep,
-                0,
-                &bin_ptr as *const *mut u8 as *mut *mut u8,
-                &mut bin_size as *mut usize,
-            );
-            mrc_irep_free(self.c, irep as *mut mrc_irep);
-            if result as u32 != MRC_DUMP_OK {
-                return Err(MRubyCompiler2Error::new("Failed to dump irep binary"));
-            }
-
-            let newvec = Vec::from_raw_parts(bin_ptr, bin_size, bin_size);
-            Ok(newvec)
-        }
-    }
-}
-
-impl Drop for MRubyCompiler2Context {
-    fn drop(&mut self) {
-        unsafe {
-            mrc_ccontext_free(self.c);
-        }
     }
 }
 
@@ -203,10 +85,8 @@ pub extern "C" fn compile_ruby_script(text_ptr: *const c_char) -> *const u8 {
 pub extern "C" fn show_ruby_version() -> *const c_char {
     let code = "\"#{RUBY_ENGINE} - v#{RUBY_VERSION}\"";
 
-    let mut context = MRubyCompiler2Context::new();
-
     // Compile the Ruby script
-    let mrb = match context.compile(code) {
+    let mrb = match unsafe { MRubyCompiler2Context::new().compile(code) } {
         Ok(bytecode) => bytecode,
         Err(e) => {
             let error_msg = format!("! Compilation error: {}", e);
@@ -303,6 +183,11 @@ pub extern "C" fn load_ruby_script(text_ptr: *const c_char, seed: u32) {
         mrubyedge_serde_json::init_json(&mut vm);
         mrubyedge_math::init_math(&mut vm);
         mrubyedge_time::init_time(&mut vm);
+        // Register compat after init_math, which skips an existing Math module.
+        if let Err(e) = mrubyedge::compat::register(&mut vm) {
+            eprintln!("Failed to register Ruby compatibility methods: {:?}", e);
+            return;
+        }
         #[cfg(target_arch = "wasm32")]
         {
             let time_class_obj = vm

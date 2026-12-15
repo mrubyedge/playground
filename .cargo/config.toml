@@ -17,6 +17,9 @@ rustflags = [
     "link-args=-s ALLOW_MEMORY_GROWTH=1",
     "-C",
     "link-args=-s INITIAL_MEMORY=16777216",
+    # The compiler and VM can exhaust Emscripten's default 64 KiB stack.
+    "-C",
+    "link-args=-s STACK_SIZE=1048576",
     "-C",
     "link-args=-s FILESYSTEM=0",
     "-C",
