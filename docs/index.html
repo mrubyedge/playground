@@ -846,6 +846,7 @@
 
                 if (result.value) {
                     codeInput.value = result.value;
+                    codeInput.closest('.container').scrollIntoView();
                     appendToConsole(`Code loaded from key: ${key}`, 'system');
                 } else {
                     appendToConsole(`No code found for key: ${key}`, 'error');

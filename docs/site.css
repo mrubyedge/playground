@@ -302,6 +302,7 @@ h2 {
 
 .container {
     display: grid;
+    scroll-margin-top: 1rem;
     grid-template-columns: minmax(0, 1.12fr) minmax(21rem, 0.88fr);
     max-width: none;
     margin: 0;
